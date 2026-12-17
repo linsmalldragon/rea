@@ -388,12 +388,16 @@ const setupPlan = (input: {
         label:
           client === "claude_code"
             ? "REA skill for Claude Code"
-            : "REA reverse-engineering skill",
+            : client === "smalltarget_code"
+              ? "REA skill for SmallTarget Code"
+              : "REA reverse-engineering skill",
         target: path,
         detail:
           client === "claude_code"
             ? "Install or update the REA skill in Claude Code's personal skill directory."
-            : "Install or update the bundled REA reverse-engineering skill and on-demand references.",
+            : client === "smalltarget_code"
+              ? "Install or update the REA skill in SmallTarget Code's personal skill directory."
+              : "Install or update the bundled REA reverse-engineering skill and on-demand references.",
         external: false,
         operation: "install",
       }))

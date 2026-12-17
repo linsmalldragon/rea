@@ -789,6 +789,8 @@ hosted connector; see [its configuration](client-configuration.md#other-client-s
 | ------------------------- | ----------------------- |
 | Claude Code               | `claude_code`           |
 | Claude Desktop            | `claude_desktop`        |
+| SmallTarget Code          | `smalltarget_code`      |
+| SmallTarget Desktop       | `smalltarget_desktop`   |
 | Codex                     | `codex`                 |
 | Cursor                    | `cursor`                |
 | CodeBuddy                 | `codebuddy`             |

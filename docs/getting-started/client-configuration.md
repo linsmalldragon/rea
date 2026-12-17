@@ -511,6 +511,24 @@ result validation and complete structured results; `compact` keeps a widened
 root shape and `off` advertises nothing. See [MCP output schema
 profiles](../reference/mcp-contracts.md#output-schemas).
 
+## SmallTarget Code and SmallTarget Desktop
+
+SmallTarget keeps its product data under `~/.smalltarget`, and
+`SMALLTARGET_CONFIG_DIR` overrides that root. Setup registers
+`mcpServers.rea` in `~/.smalltarget.json` by default, or in
+`$SMALLTARGET_CONFIG_DIR/.smalltarget.json` when `SMALLTARGET_CONFIG_DIR` is
+set — the same global-config layout used by SmallTarget Code's
+`smalltarget mcp add`. Project-scoped registration uses the project's
+`.mcp.json`, and the REA skill installs under `<root>/skills`.
+
+SmallTarget Desktop reads local stdio MCP servers from
+`claude_desktop_config.json` under `<root>`, then `mcp_servers.json` and
+`settings.json`; the first entry for a server name wins. Setup registers
+`mcpServers.rea` in `claude_desktop_config.json`. Desktop sessions run the
+embedded SmallTarget Code agent, which reads user-scoped servers from the
+SmallTarget Code global config, so the SmallTarget Code registration covers
+them as well.
+
 ## Kimi Code
 
 Setup registers `rea` in `~/.kimi-code/mcp.json`, or

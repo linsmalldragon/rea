@@ -171,7 +171,8 @@ rea doctor --client codex --json
 rea setup --client codex --dry-run --json
 ```
 
-Use the current supported client's ID: `claude_code`, `claude_desktop`, `codex`,
+Use the current supported client's ID: `claude_code`, `claude_desktop`,
+`smalltarget_code`, `smalltarget_desktop`, `codex`,
 `cursor`, `codebuddy`, `cline`, `gemini_cli`, `windsurf`, `devin`, `opencode`,
 `antigravity`, `copilot_cli`, `commandcode`, `qwen_code`, `kimi`, `vscode`, `trae`,
 `workbuddy`, `lm_studio`, `grok_build`, `omp`, `pi`, `hermes`, `qoder`, `droid`,

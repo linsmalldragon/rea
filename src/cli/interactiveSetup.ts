@@ -360,7 +360,9 @@ const reviewTitle = (action: SetupAction): string => {
     case "install_skill":
       return action.id === "install_skill:claude_code"
         ? "Add REA's guide for Claude Code"
-        : "Add REA's guide for your AI agents";
+        : action.id === "install_skill:smalltarget_code"
+          ? "Add REA's guide for SmallTarget Code"
+          : "Add REA's guide for your AI agents";
     case "install_hopper":
       return "Install Hopper, a tool for analyzing compiled programs";
     case "install_agentenv":

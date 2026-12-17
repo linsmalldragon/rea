@@ -69,6 +69,8 @@ export const MCP_REGISTRATION_CLIENTS = {
   mcporter: "mcporter",
   opencode: "opencode",
   pi: "pi",
+  "smalltarget-code": "smalltarget_code",
+  "smalltarget-desktop": "smalltarget_desktop",
   vscode: "vscode",
   windsurf: "windsurf",
   zed: "zed",

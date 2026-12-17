@@ -311,6 +311,39 @@ const claudeCodeConfigDirectory = ({ home, env }: ClientPathContext): string =>
 const claudeCodeMarkerDirectory = ({ home, env }: ClientPathContext): string =>
   env.CLAUDE_CONFIG_DIR || join(home, ".claude");
 
+const expandSmalltargetConfigDirectory = ({
+  home,
+  env,
+  platform,
+}: ClientPathContext): string | undefined => {
+  const override = env.SMALLTARGET_CONFIG_DIR?.trim();
+  if (!override) return undefined;
+  const pathApi = platform === "win32" ? win32 : posix;
+  const expanded =
+    override === "~"
+      ? home
+      : override.startsWith("~/") || override.startsWith("~\\")
+        ? joinClientPath(
+            home,
+            platform,
+            ...override
+              .slice(2)
+              .split(/[/\\]+/)
+              .filter(Boolean),
+          )
+        : override;
+  return pathApi.isAbsolute(expanded)
+    ? expanded
+    : pathApi.resolve(home, expanded);
+};
+
+const smalltargetCodeConfigDirectory = (context: ClientPathContext): string =>
+  expandSmalltargetConfigDirectory(context) ?? context.home;
+
+const smalltargetConfigDirectory = (context: ClientPathContext): string =>
+  expandSmalltargetConfigDirectory(context) ??
+  joinClientPath(context.home, context.platform, ".smalltarget");
+
 const codexDirectory = ({ home, env }: ClientPathContext): string =>
   env.CODEX_HOME || join(home, ".codex");
 
@@ -616,6 +649,51 @@ export const SUPPORTED_CLIENT_DEFINITIONS = [
     location: claudeDesktopLocation,
     quitBeforeSetup: true,
     disclaimsMcpServerTccResponsibility: true,
+    format: "json",
+  }),
+  defineClient({
+    name: "smalltarget_code",
+    mcpAdd: { projectPaths: [".mcp.json"] },
+    registrationConnection: typeAndUrlMcpConnection,
+    displayName: "SmallTarget Code",
+    skillPath: (context: ClientPathContext) =>
+      joinClientPath(
+        smalltargetConfigDirectory(context),
+        context.platform,
+        "skills",
+      ),
+    configPath: (context: ClientPathContext) =>
+      joinClientPath(
+        smalltargetCodeConfigDirectory(context),
+        context.platform,
+        ".smalltarget.json",
+      ),
+    markerPath: smalltargetConfigDirectory,
+    format: "claude_code",
+  }),
+  defineClient({
+    name: "smalltarget_desktop",
+    mcpAdd: {},
+    registrationConnection: {
+      kind: "flat",
+      fields: ["type"],
+      stdio: [{ kind: "optional-enum", field: "type", values: ["stdio"] }],
+    },
+    displayName: "SmallTarget Desktop",
+    configPath: (context: ClientPathContext) =>
+      joinClientPath(
+        smalltargetConfigDirectory(context),
+        context.platform,
+        "claude_desktop_config.json",
+      ),
+    markerPath: smalltargetConfigDirectory,
+    discoveryPaths: (context: ClientPathContext) => {
+      const root = smalltargetConfigDirectory(context);
+      return [
+        joinClientPath(root, context.platform, "claude_desktop_config.json"),
+        joinClientPath(root, context.platform, "settings-runtime.json"),
+      ];
+    },
     format: "json",
   }),
   defineClient({

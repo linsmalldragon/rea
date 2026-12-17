@@ -297,6 +297,8 @@ const REVIEWED_CLIENT_IDS = [
   "mcporter",
   "opencode",
   "pi",
+  "smalltarget-code",
+  "smalltarget-desktop",
   "vscode",
   "windsurf",
   "zed",

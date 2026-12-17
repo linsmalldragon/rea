@@ -18,7 +18,10 @@ import {
   runUninstall,
   systemUninstallHost,
 } from "../../../src/application/Uninstall.js";
-import { supportedClients } from "../../../src/application/SupportedClients.js";
+import {
+  clientSkillDirectories,
+  supportedClients,
+} from "../../../src/application/SupportedClients.js";
 import { PRODUCT_IDENTITY } from "../../../src/identity.js";
 import {
   CURRENT_ENTRYPOINT_PATH,
@@ -793,6 +796,97 @@ describe("platform-aware client config paths", () => {
         }),
       ]),
     );
+  });
+
+  it("resolves SmallTarget Code and Desktop paths with SMALLTARGET_CONFIG_DIR overrides and separate desktop discovery", () => {
+    const defaultClients = supportedClients("/Users/tester", "darwin", {});
+    const code = defaultClients.find(({ name }) => name === "smalltarget_code");
+    const desktop = defaultClients.find(
+      ({ name }) => name === "smalltarget_desktop",
+    );
+    expect(code).toMatchObject({
+      configPath: "/Users/tester/.smalltarget.json",
+      markerPath: "/Users/tester/.smalltarget",
+    });
+    expect(
+      clientSkillDirectories(
+        "/Users/tester",
+        ["smalltarget_code"],
+        {},
+        "darwin",
+      ),
+    ).toEqual({
+      directories: [
+        {
+          client: "smalltarget_code",
+          directory: "/Users/tester/.smalltarget/skills",
+        },
+      ],
+      unresolved: [],
+    });
+    expect(desktop).toMatchObject({
+      configPath: "/Users/tester/.smalltarget/claude_desktop_config.json",
+      markerPath: "/Users/tester/.smalltarget",
+      discoveryPaths: [
+        "/Users/tester/.smalltarget/claude_desktop_config.json",
+        "/Users/tester/.smalltarget/settings-runtime.json",
+      ],
+    });
+
+    const expanded = supportedClients("/Users/tester", "darwin", {
+      SMALLTARGET_CONFIG_DIR: " ~/.smalltarget-profile ",
+    });
+    expect(
+      expanded.find(({ name }) => name === "smalltarget_code"),
+    ).toMatchObject({
+      configPath: "/Users/tester/.smalltarget-profile/.smalltarget.json",
+    });
+    expect(
+      clientSkillDirectories(
+        "/Users/tester",
+        ["smalltarget_code"],
+        {
+          SMALLTARGET_CONFIG_DIR: " ~/.smalltarget-profile ",
+        },
+        "darwin",
+      ),
+    ).toEqual({
+      directories: [
+        {
+          client: "smalltarget_code",
+          directory: "/Users/tester/.smalltarget-profile/skills",
+        },
+      ],
+      unresolved: [],
+    });
+    expect(
+      expanded.find(({ name }) => name === "smalltarget_desktop"),
+    ).toMatchObject({
+      configPath:
+        "/Users/tester/.smalltarget-profile/claude_desktop_config.json",
+    });
+
+    const blank = supportedClients("/Users/tester", "darwin", {
+      SMALLTARGET_CONFIG_DIR: "   ",
+    });
+    expect(
+      blank.find(({ name }) => name === "smalltarget_code")?.configPath,
+    ).toBe("/Users/tester/.smalltarget.json");
+
+    const winClients = supportedClients("C:\\Users\\tester", "win32", {});
+    expect(
+      winClients.find(({ name }) => name === "smalltarget_code")?.configPath,
+    ).toBe("C:\\Users\\tester\\.smalltarget.json");
+    expect(
+      winClients.find(({ name }) => name === "smalltarget_desktop")?.configPath,
+    ).toBe("C:\\Users\\tester\\.smalltarget\\claude_desktop_config.json");
+
+    const winRelative = supportedClients("C:\\Users\\tester", "win32", {
+      SMALLTARGET_CONFIG_DIR: "custom-st",
+    });
+    expect(
+      winRelative.find(({ name }) => name === "smalltarget_code")?.configPath,
+    ).toBe("C:\\Users\\tester\\custom-st\\.smalltarget.json");
   });
 });
 
