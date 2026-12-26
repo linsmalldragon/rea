@@ -1,9 +1,14 @@
+import { isTruncatedInesSelection } from "../../domain/inesContainer.js";
 import { groupByNonNullKey } from "../../domain/appendToMapList.js";
 import { artifactFormatDescriptor } from "../artifactFormats.js";
 import {
   isStandaloneArtifactFormat,
   recognizeBoundedArtifactFormat,
 } from "../../domain/artifactFormatRecognition.js";
+import {
+  ARTIFACT_LEADING_BYTES,
+  type ArtifactDocumentFormat,
+} from "../../domain/artifactDocument.js";
 import type { ArtifactClassificationEvidence } from "../ArtifactClassificationProbe.js";
 import {
   hasDestinationPath,
@@ -11,6 +16,7 @@ import {
 } from "../../resources/index.js";
 import { compareUnicodeCodePoints } from "../../domain/unicodeCodePointOrder.js";
 import { isJavaScriptSourcePath } from "../../domain/javascript/javascriptArtifactFiles.js";
+import { JVM_CLASS_IDENTITY_LIMIT_REASON } from "../../domain/java/jvmClassFile.js";
 import { digestCanonicalValue } from "../../domain/canonicalDigest.js";
 import type { DirectoryRootDigest } from "../../domain/directoryTreeDigest.js";
 import { hasBinaryPlistSignature } from "../../domain/apple/appleArchiveFormat.js";
@@ -18,7 +24,6 @@ import {
   artifactEdgeId,
   artifactIdForNode,
   occurrenceIdForLocation,
-  logicalPathNfc,
 } from "../../domain/artifactIdentity.js";
 import type {
   ArtifactEntry,
@@ -56,6 +61,7 @@ export const createOccurrence = (
   parent: string | null,
   options: {
     readonly duplicateOrdinal?: number;
+    readonly pathBeforeNormalization?: string;
     readonly sourceFormat?: ArtifactReader["format"];
   } = {},
 ): ArtifactOccurrence => {
@@ -79,7 +85,7 @@ export const createOccurrence = (
     parent_occurrence_id: parent,
     logical_path: path,
     ...(entry.sourcePath !== undefined ||
-    entry.path !== logicalPathNfc(entry.path)
+    (options.pathBeforeNormalization ?? entry.path) !== path
       ? { source_path: entry.sourcePath ?? entry.path }
       : {}),
     entry_kind: entry.kind,
@@ -190,6 +196,7 @@ export const createRootNode = (input: {
     | null;
   readonly occurrences: readonly ArtifactOccurrence[];
   readonly treeDigest?: DirectoryRootDigest | undefined;
+  readonly observedFormat?: "jvm-class" | ArtifactDocumentFormat | undefined;
 }): ArtifactNode =>
   createArtifactNode({
     sha256:
@@ -214,7 +221,9 @@ export const createRootNode = (input: {
     size: input.digest?.bytes ?? 0,
     ...(input.digest === null
       ? { format: "directory" as const, architecture: null }
-      : classifyArtifactHeader(input.digest, input.digest.bytes)),
+      : input.observedFormat === undefined
+        ? classifyArtifactHeader(input.digest, input.digest.bytes)
+        : { format: input.observedFormat, architecture: null }),
     contentState: "materialized",
   });
 
@@ -241,6 +250,7 @@ export const createArtifactNode = (input: {
 export const rootOccurrenceFor = (
   node: ArtifactNode,
   metadata: {
+    readonly prefix: Buffer | undefined;
     readonly size: number;
     readonly executable: boolean;
     readonly format: ArtifactOccurrence["artifact_format"];
@@ -272,9 +282,19 @@ export const rootOccurrenceFor = (
     metadata.formatMetadata.directory_status === "encrypted",
   hash_status: "verified",
   source_location: null,
-  ...(metadata.formatMetadata === undefined
-    ? {}
-    : { format_metadata: metadata.formatMetadata }),
+  ...(metadata.formatMetadata !== undefined
+    ? { format_metadata: metadata.formatMetadata }
+    : (metadata.format === "maven-pom" || metadata.format === "openapi-json") &&
+        metadata.prefix !== undefined
+      ? {
+          format_metadata: {
+            kind: "document-header" as const,
+            leading_bytes: metadata.prefix
+              .subarray(0, ARTIFACT_LEADING_BYTES)
+              .toString("hex"),
+          },
+        }
+      : {}),
   limitations: [],
 });
 
@@ -535,12 +555,13 @@ export const classifyArtifactContent = (
   readonly contentFormat: ArtifactNode["format"];
   readonly contentArchitecture: ArtifactNode["architecture"];
   readonly malformedPe?: true | undefined;
+  readonly identityLimitation?: string;
 } => {
   const { prefix, asarHeader } = evidence;
   const {
     format: contentFormat,
     architecture: contentArchitecture,
-    malformedPe,
+    ...observations
   } = classifyArtifactHeader(evidence, fileSize);
   const byPath = classifyArtifactPath(path);
   let role: ReturnType<typeof classifyArtifactPath>;
@@ -561,16 +582,14 @@ export const classifyArtifactContent = (
         asarHeader.admission,
         asarHeader.extents?.headerBytes,
       );
-    if (asarHeader.state === "matched")
-      role = { kind: "container", format: "asar" };
-    else role = artifactRoleForFormat(path, contentFormat, byPath);
-  } else role = artifactRoleForFormat(path, contentFormat, byPath);
-  return {
-    ...role,
-    contentFormat,
-    contentArchitecture,
-    ...(malformedPe === true ? { malformedPe: true } : {}),
-  };
+    role = { kind: "container", format: "asar" };
+  } else if (
+    contentFormat === "file" &&
+    isTruncatedInesSelection(path, prefix, fileSize)
+  )
+    role = { kind: "container", format: "ines" };
+  else role = artifactRoleForFormat(path, contentFormat, byPath);
+  return { ...role, contentFormat, contentArchitecture, ...observations };
 };
 
 const artifactRoleForFormat = (
@@ -609,6 +628,7 @@ export const classifyArtifactHeader = (
   fileSize: number,
 ): Pick<ArtifactNode, "format" | "architecture"> & {
   readonly malformedPe?: true | undefined;
+  readonly identityLimitation?: string;
 } => {
   const {
     prefix,
@@ -633,10 +653,19 @@ export const classifyArtifactHeader = (
     suffix,
     iso9660Descriptor,
     xmlPlistSignature: evidence.xmlPlistSignature,
+    documentFormat: evidence.documentFormat,
     kubernetesAuditEvent: evidence.kubernetesAuditEvent,
   });
   if (recognized !== undefined) return only(recognized);
   const fatFormat = classifyFatArtifact(evidence);
+  if (
+    evidence.jvmClassScanLimited &&
+    (fatFormat === null || fatFormat === "unknown")
+  )
+    return {
+      ...only("unknown"),
+      identityLimitation: `${JVM_CLASS_IDENTITY_LIMIT_REASON}. Extract this entry by occurrence ID to inspect its bytes separately.`,
+    };
   if (fatFormat !== null) return only(fatFormat);
   const native = readNativeHeaderFormat(prefix, fileSize);
   if (!native.ok) return only("unknown");
@@ -700,7 +729,7 @@ const classifyFatArtifact = (
     fatHeader.state === "truncated"
   )
     return "unknown";
-  if (fatHeader.state === "not-fat") return null;
+  if (fatHeader.state === "not-fat") return fatHeader.jvmClass?.kind ?? null;
   const identity = classifyFatContainerEvidence(
     fatHeader,
     prefix,

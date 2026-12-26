@@ -70,7 +70,6 @@ import {
   type CdpEndpointTarget,
 } from "./CdpEndpoint.js";
 import {
-  attachCdpTargetSession,
   closeCdpTargetSession,
   openCdpEndpoint,
   openCdpTargetSession,
@@ -360,7 +359,7 @@ export class CdpBrowserProvider implements BrowserObservationPort {
         memberMutationAllowance.value,
       );
     } catch (cause: unknown) {
-      if (options.signal?.aborted === true && cause === options.signal.reason) {
+      if (isAborted(options.signal) && cause === options.signal.reason) {
         return err(
           cancelledBy(
             "analyze_web_bundle",
@@ -574,25 +573,17 @@ const withTargetSession = async <
           )
             ? input
             : { ...input, allowed_origins: [...allowedOrigins] };
-        if (endpoint.connection === undefined) {
-          targetSession = await openCdpTargetSession(
-            endpoint.discovery,
-            target,
-            operation,
-            options.signal,
-            { commandTimeoutMs },
+        attachAttempted = endpoint.connection !== undefined;
+        targetSession = await openCdpTargetSession(
+          endpoint,
+          target,
+          operation,
+          {
+            signal: options.signal,
+            commandTimeoutMs,
             owner,
-          );
-        } else {
-          attachAttempted = true;
-          targetSession = await attachCdpTargetSession(
-            endpoint.connection,
-            target,
-            operation,
-            options.signal,
-            owner,
-          );
-        }
+          },
+        );
         return ok(
           await work({
             connection: targetSession.connection,
@@ -727,7 +718,7 @@ const providerError = (
     ? cause.forOperation(operation)
     : cause instanceof AnalysisError
       ? cause
-      : signal?.aborted === true
+      : isAborted(signal)
         ? cancelledBy(operation, carriedReason(cause))
         : new ProviderAdapterError(
             CDP_BROWSER_PROVIDER_IDENTITY.id,

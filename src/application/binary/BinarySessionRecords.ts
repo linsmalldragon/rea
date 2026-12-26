@@ -1,4 +1,7 @@
-import type { EvidenceInspectionRecords } from "../../domain/evidenceRecordSummary.js";
+import type {
+  EvidenceInspectionRecords,
+  EvidenceMembershipSnapshot,
+} from "../../domain/evidenceRecordSummary.js";
 import { bindSnapshotReplayExecution } from "./SessionEvidenceReuse.js";
 import type { AnalysisProfileCommitment } from "../../domain/analysisProfile.js";
 import { analysisProfilesEqual } from "../../domain/analysisProfile.js";
@@ -174,8 +177,20 @@ export abstract class BinarySessionRecords {
     return this.#records.evidenceInspectionRecords(operation);
   }
 
+  captureEvidenceMembership(): EvidenceMembershipSnapshot {
+    return this.#records.captureEvidenceMembership();
+  }
+
+  ownsEvidenceMembership(records: readonly Evidence[]): boolean {
+    return this.#records.evidenceInspectionRecords().records === records;
+  }
+
   immutableEvidenceBundle(): EvidenceBundle {
     return this.#records.immutableEvidenceBundle();
+  }
+
+  snapshotEvidenceBundle(operation: string, signal?: AbortSignal) {
+    return this.#records.snapshotEvidenceBundle(operation, signal);
   }
 
   readAnalysisSnapshot(path: string, signal?: AbortSignal) {
@@ -284,6 +299,7 @@ export abstract class BinarySessionRecords {
         : evidenceBundleForTarget(
             this.#records.immutableEvidenceBundle(),
             target.sha256,
+            "immutable",
           ),
       ownership,
     );
@@ -556,6 +572,20 @@ export abstract class BinarySessionRecords {
 
   listUnknownsPage(query: UnknownQuery = {}): UnknownPage {
     return this.#records.listUnknownsPage(query);
+  }
+
+  listUnknownsPageForRequest(
+    query: UnknownQuery,
+    signal: AbortSignal,
+  ): Promise<Result<UnknownPage, AnalysisError>> {
+    return this.#records.listUnknownsPageForRequest(query, signal);
+  }
+
+  listUnresolvedUnknownIds(
+    prefix: string,
+    signal?: AbortSignal,
+  ): Promise<string[]> {
+    return this.#records.listUnresolvedUnknownIds(prefix, signal);
   }
 
   verifyUnknownResolution(unknownId: string): Result<

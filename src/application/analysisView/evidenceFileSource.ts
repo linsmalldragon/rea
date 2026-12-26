@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import { requireAuthenticationHeadroom } from "../JsonAuthenticationHeadroom.js";
-import { authenticateEvidenceBundleValue } from "../EvidenceBundleFiles.js";
+import { authenticateOwnedEvidenceBundleValue } from "../EvidenceBundleFiles.js";
 import type { ArtifactResourceScope } from "../../resources/index.js";
 import type { AnalysisError } from "../../domain/analysisErrorBase.js";
 import {
@@ -167,9 +167,10 @@ const readEvidenceFileContents = async (
   if (kind === "analysis-snapshot")
     return err(snapshotWrongEvidenceKind(path, operation, "record-or-bundle"));
   if (kind === "evidence-bundle") {
-    const bundle = authenticateEvidenceBundleValue(value, path, {
+    const bundle = await authenticateOwnedEvidenceBundleValue(value, path, {
       operation,
       immutable: true,
+      signal,
     });
     return bundle.ok
       ? ok({ kind: "bundle", records: bundle.value.records })
