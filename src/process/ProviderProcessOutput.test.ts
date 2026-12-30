@@ -1,37 +1,22 @@
+import { createDeferred } from "../../tests/fixtures/deferred.js";
+import {
+  createProducer,
+  supervise,
+  supervisedOutput,
+} from "./ProviderProcessOutput.fixture.js";
 import { EventEmitter } from "node:events";
 import { Socket } from "node:net";
 import { PassThrough } from "node:stream";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { withVerifierCleanup } from "../../scripts/lib/verifier-cleanup.mjs";
 import { awaitAcknowledgement } from "../../tests/fixtures/lifecycleAcknowledgement.js";
-import {
+import type {
   ProviderProcessSupervisor,
-  type ProcessDiagnosticBudget,
-  type ProviderProcessDiagnostic,
-  type ProviderProcessHandle,
+  ProcessDiagnosticBudget,
+  ProviderProcessDiagnostic,
+  ProviderProcessHandle,
 } from "./ProviderProcess.js";
 import { redactExplicitOutput } from "../domain/explicitSensitiveValues.js";
-
-const createProducer = () =>
-  Object.assign(new EventEmitter(), {
-    stdout: new PassThrough(),
-    stderr: new PassThrough(),
-    exitCode: null,
-    signalCode: null,
-    kill: () => false,
-  });
-
-const supervise = (
-  ...args: ConstructorParameters<typeof ProviderProcessSupervisor>
-): ProviderProcessSupervisor => {
-  const supervisor = new ProviderProcessSupervisor(...args);
-  onTestFinished(() => {
-    supervisor.dispose();
-    const { stdin, stdout, stderr } = supervisor.launch.process;
-    for (const stream of [stdin, stdout, stderr]) stream?.destroy();
-  });
-  return supervisor;
-};
 
 const observe = (
   process: ProviderProcessHandle,
@@ -40,23 +25,20 @@ const observe = (
 
 it("retains final stderr between verified exit and output close during stop", async () => {
   const producer = createProducer();
-  let cleanupStarted: () => void = () => {};
-  const started = new Promise<void>((resolve) => {
-    cleanupStarted = resolve;
-  });
+  const started = createDeferred<void>();
   const owner = supervise({
     process: producer,
     ownsProcessLifetime: true,
     cleanup: async () => {
       producer.emit("exit", 2, null);
-      cleanupStarted();
+      started.resolve();
       return { cleaned: true, signaled: false };
     },
   });
   const stopped = owner.stop();
   await withVerifierCleanup(async () => {
     expect(owner.stop()).toBe(stopped);
-    await awaitAcknowledgement(started, stopped, "process cleanup");
+    await awaitAcknowledgement(started.promise, stopped, "process cleanup");
     await new Promise<void>((resolve) => setImmediate(resolve));
     producer.stderr.end("final launcher diagnostic");
     producer.stdout.end();
@@ -154,17 +136,14 @@ it("retries process cleanup with capture attached until output closes", async ()
 
 it("bounds additional retention during held cleanup and across retries", async () => {
   const producer = createProducer();
-  let release: () => void = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const held = createDeferred<void>();
   let fails = true;
   const owner = supervise({
     process: producer,
     ownsProcessLifetime: true,
     cleanup: async () => {
       if (fails) {
-        await held;
+        await held.promise;
         return { cleaned: false, reason: "held ownership inspection failed" };
       }
       producer.stdout.end();
@@ -181,7 +160,7 @@ it("bounds additional retention during held cleanup and across retries", async (
       bytes: 65536,
       observedBytes: 65537,
     });
-    release();
+    held.resolve();
     await expect(stopped).resolves.toMatchObject({ status: "incomplete" });
     producer.stderr.write("tail");
     fails = false;
@@ -191,7 +170,7 @@ it("bounds additional retention during held cleanup and across retries", async (
       diagnosticTruncated: true,
     });
   } finally {
-    release();
+    held.resolve();
     await stopped;
   }
 });
@@ -302,24 +281,24 @@ it.each<{ budget: ProcessDiagnosticBudget; stderr: string }>([
 ])(
   "distinguishes aggregate and per-stream output budgets: $budget",
   ({ budget, stderr }) => {
-    const producer = createProducer();
-    const supervisor = observe(producer, { maxDiagnosticBytes: budget });
+    const { producer, supervisor } = supervisedOutput({
+      maxDiagnosticBytes: budget,
+    });
     const checkpoint = supervisor.checkpointOutput();
     producer.stdout.write("abcd");
     producer.stderr.write("wxyz");
-    expect(supervisor.snapshot().stdout).toEqual({
+    const snapshot = supervisor.snapshot();
+    expect(snapshot.stdout).toEqual({
       text: "abcd",
       bytes: 4,
       observedBytes: 4,
     });
-    expect(supervisor.snapshot().stderr).toEqual({
+    expect(snapshot.stderr).toEqual({
       text: stderr,
       bytes: stderr.length,
       observedBytes: 4,
     });
-    expect(supervisor.snapshot().diagnosticTruncated === true).toBe(
-      stderr === "",
-    );
+    expect(snapshot.diagnosticTruncated === true).toBe(stderr === "");
     expect(supervisor.snapshotOutputSince(checkpoint).complete).toBe(
       stderr !== "",
     );
@@ -766,43 +745,32 @@ it("retains a stream's latest bytes in tail retention, with checkpoints over wha
   });
 });
 
-describe("lazy diagnostic snapshot materialization", () => {
-  it("exposes enumerable memoized snapshots on exit and output-close events", () => {
-    const producer = createProducer();
-    const events: {
-      readonly type: string;
-      readonly snapshot?: unknown;
-    }[] = [];
-    let repeatedExitSnapshotSame = false;
-    let repeatedCloseSnapshotSame = false;
-    const supervisor = observe(producer, {
-      onDiagnostic: (event) => {
-        if (event.type === "exit") {
-          events.push(event);
-          repeatedExitSnapshotSame = event.snapshot === event.snapshot;
-        } else if (event.type === "output-close") {
-          events.push(event);
-          repeatedCloseSnapshotSame = event.snapshot === event.snapshot;
-        }
-      },
-    });
-    producer.stdout.write("hello");
-    producer.emit("exit", 0, null);
-    producer.stdout.end();
-    producer.stderr.end();
-    producer.emit("close", 0, null);
-
-    expect(events).toHaveLength(2);
-    expect(Object.keys(events[0]!)).toContain("snapshot");
-    expect(Object.keys(events[1]!)).toContain("snapshot");
-    expect(repeatedExitSnapshotSame).toBe(true);
-    expect(repeatedCloseSnapshotSame).toBe(true);
-    expect(events[0]?.snapshot).toMatchObject({
-      exitCode: 0,
-      stdout: { text: "hello", bytes: 5 },
-    });
-    expect(events[1]?.snapshot).toEqual(supervisor.snapshot());
+it("exposes enumerable memoized snapshots on exit and output-close events", () => {
+  const events: Extract<
+    ProviderProcessDiagnostic,
+    { type: "exit" | "output-close" }
+  >[] = [];
+  const { producer, supervisor } = supervisedOutput({
+    onDiagnostic(event) {
+      if (event.type === "exit" || event.type === "output-close") {
+        expect(Object.keys(event)).toContain("snapshot");
+        const snapshot = event.snapshot;
+        expect(event.snapshot).toBe(snapshot);
+        events.push(event);
+      }
+    },
   });
+  producer.stdout.write("hello");
+  producer.emit("exit", 0, null);
+  producer.stdout.end();
+  producer.stderr.end();
+  producer.emit("close", 0, null);
+  expect(events.map((event) => event.type)).toEqual(["exit", "output-close"]);
+  expect(events[0]?.snapshot).toMatchObject({
+    exitCode: 0,
+    stdout: { text: "hello", bytes: 5 },
+  });
+  expect(events[1]?.snapshot).toEqual(supervisor.snapshot());
 });
 
 describe("event-time snapshot capture before lazy materialization", () => {

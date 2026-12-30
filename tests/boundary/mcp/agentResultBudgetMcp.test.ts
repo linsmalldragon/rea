@@ -27,10 +27,8 @@ import { publishCliAnalysisEvidence } from "../../../src/cli/analysisEvidenceDel
 import { withCliEvidencePublication } from "../../../src/cli/cliEvidencePublication.js";
 import { createByteEntropyService } from "../../../src/composition/binaryDiagnostics/byteEntropy.js";
 import { inspectAnalysisView } from "../../../src/application/analysisView/AnalysisViewService.js";
-import {
-  createDeferred,
-  createTestBinarySession,
-} from "../../fixtures/binarySession.js";
+import { createTestBinarySession } from "../../fixtures/binarySession.js";
+import { createDeferred } from "../../fixtures/deferred.js";
 import { connectFixtureClient } from "../../support/mcp/mcpFixture.js";
 import { observeToolCall } from "../../support/mcpToolCallObserver.js";
 import { clientProjections } from "../../fixtures/mcpClientProjection.js";
@@ -697,12 +695,9 @@ it.each([
           ? {}
           : { REA_MCP_MAX_INPUT_ELEMENTS: inputLimit }),
       },
-      new ToolResultDelivery(
-        12_288,
-        undefined,
-        undefined,
-        String(MINIMUM_AGENT_RESULT_BUDGET_BYTES),
-      ),
+      new ToolResultDelivery(12_288, {
+        agentBudgetSeed: String(MINIMUM_AGENT_RESULT_BUDGET_BYTES),
+      }),
       evidence,
     );
     const { tools } = await client.listTools();

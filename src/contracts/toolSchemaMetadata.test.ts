@@ -6,11 +6,15 @@ import {
   analysisSettingDefinition,
   analysisSettingIds,
 } from "../domain/analysisSettingDefinitions.js";
+import { artifactReaderLimitsInputSchema } from "../domain/artifactReaderLimits.js";
 import { ADVERTISED_INPUT_SCHEMA_MAX_BYTES } from "./advertisedDialect.js";
 import { ANALYSIS_SETTINGS_TOOL_CONTRACTS } from "./analysisSettingsContracts.js";
 import { APPLICATION_TOOL_CONTRACTS } from "./applicationToolContracts.js";
+import { ARTIFACT_TOOL_CONTRACTS } from "./artifactToolContracts.js";
 import { BROWSER_TOOL_CONTRACTS } from "./browserToolContracts.js";
 import { compactAdvertisedInputSchema } from "./compactInputSchema.js";
+import { ENHANCED_TOOL_CONTRACTS } from "./enhancedToolContracts.js";
+import { COMPARE_SOURCE_TO_BUNDLE_TOOL_CONTRACT } from "./sourceToBundleToolContract.js";
 import { ELECTRON_TOOL_CONTRACTS } from "./javascript/electronToolContracts.js";
 import { OFFICIAL_TOOL_CONTRACTS } from "./officialToolContracts.js";
 import {
@@ -20,6 +24,25 @@ import {
   toolInputSchemaWithMetadata,
   toolOutputSchemaWithMetadata,
 } from "./toolSchemaMetadata.js";
+
+it.each(["inspect_artifact", "extract_artifact"])(
+  "names the accepted artifact limit keys in the compact %s input",
+  (name) => {
+    const tool = ARTIFACT_TOOL_CONTRACTS.find(
+      (contract) => contract.name === name,
+    );
+    if (tool === undefined) throw new Error(`Missing ${name} contract`);
+    const { schema } = compactAdvertisedInputSchema(
+      advertisedInputJsonSchema(tool),
+      ADVERTISED_INPUT_SCHEMA_MAX_BYTES,
+    );
+    for (const key of Object.keys(artifactReaderLimitsInputSchema.shape))
+      expect(schema).toHaveProperty(
+        "properties.artifact_limits.description",
+        expect.stringMatching(new RegExp(`\\b${key}\\b`, "u")),
+      );
+  },
+);
 
 it("keeps target selection guidance on the schemas that accept those selectors", () => {
   const page = BROWSER_TOOL_CONTRACTS.find(
@@ -54,6 +77,50 @@ it("keeps target selection guidance on the schemas that accept those selectors",
   });
   for (const field of ["target_id", "cdp_endpoint", "document"])
     expect(unrelated).not.toHaveProperty(["properties", field, "description"]);
+});
+
+it("describes the Objective-C class name filter on its own contract", () => {
+  const classes = ENHANCED_TOOL_CONTRACTS.find(
+    ({ name }) => name === "get_objc_classes",
+  );
+  if (classes === undefined)
+    throw new Error("Missing class discovery contract");
+  const input = advertisedInputJsonSchema(classes);
+  expect(input).toHaveProperty(
+    "properties.pattern.description",
+    expect.stringMatching(/case-sensitive literal substring/i),
+  );
+  expect(input).toHaveProperty("properties.pattern.default", "");
+  const other = advertisedInputJsonSchema({
+    ...classes,
+    examples: [],
+    inputSchema: z.strictObject({ pattern: z.string() }),
+  });
+  expect(other).not.toHaveProperty("properties.pattern.description");
+});
+
+it("describes an exclusion as a recorded rule on a source-relative path", () => {
+  const fields = expect.objectContaining({
+    path: expect.objectContaining({
+      description: expect.stringMatching(/source-relative POSIX path/i),
+    }),
+    pattern: expect.objectContaining({
+      description: expect.stringMatching(/rule that excluded/i),
+    }),
+  });
+  const rule = expect.objectContaining({ properties: fields });
+  const entry = expect.objectContaining({
+    items: expect.objectContaining({ oneOf: expect.arrayContaining([rule]) }),
+  });
+  const graph = expect.objectContaining({
+    properties: expect.objectContaining({ exclusions: entry }),
+  });
+  expect(
+    advertisedInputJsonSchema(COMPARE_SOURCE_TO_BUNDLE_TOOL_CONTRACT),
+  ).toHaveProperty(
+    "properties.reference.anyOf",
+    expect.arrayContaining([graph]),
+  );
 });
 
 const objectContract = ELECTRON_TOOL_CONTRACTS.find(
